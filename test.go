@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-
-	"github.com/YoshikiShibata/tools/util/files"
 )
 
 var cmdTest = &Command{
@@ -21,12 +19,14 @@ func init() {
 }
 
 func testRun(cmd *Command, args []string) {
+	junitPath = prepareJUnitJars(*tempFlag)
 	recreateBin()
 	generateAndCompileJUnitRunner()
 	findTestsAndRunThem(args)
 }
 
-var junitPath = junitClassPath()
+// junitPath is the class path of the JUnit libraries, set by testRun.
+var junitPath string
 
 // createAndCompileJUnitRunner generates the JUnitRunner Java source code,
 // and then compile the source code against JUnit libraries.
@@ -267,36 +267,4 @@ func compileAndRunTest(runDir, sourcepath, srcFilePath string, options []string)
 	args = append(javaFXRuntimeOptions(), args...)
 
 	javaOneMinuteTimeout(args, codeTestsFailed)
-}
-
-func junitClassPath() string {
-	oakHome := os.Getenv("OAK_HOME")
-	if oakHome == "" {
-		exit(fmt.Errorf("OAK_HOME is not set"), codeError)
-	}
-
-	junitPath := oakHome + "/tools/junit"
-
-	jarFiles, err := files.ListFiles(junitPath,
-		func(fileName string) bool {
-			return strings.HasPrefix(fileName, "junit-") ||
-				strings.HasPrefix(fileName, "java-hamcrest-")
-
-		})
-
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "OAK_HOME=%s seems incorrect\n", oakHome)
-		exit(err, codeError)
-	}
-
-	var builder strings.Builder
-	for i, jarFile := range jarFiles {
-		builder.WriteString(junitPath)
-		builder.WriteString(PS)
-		builder.WriteString(jarFile)
-		if i < len(jarFiles)-1 {
-			builder.WriteString(PLS)
-		}
-	}
-	return builder.String()
 }

@@ -1,4 +1,4 @@
-// Copyright © 2016, 2017, 2020, 2022 Yoshiki Shibata. All rights reserved.
+// Copyright © 2016, 2017, 2020, 2022, 2026 Yoshiki Shibata. All rights reserved.
 
 package main
 

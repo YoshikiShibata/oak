@@ -1,6 +1,6 @@
 #!/bin/bash 
 
-# Copyright (C) 2017, 2019, 2020 Yoshiki Shibata. All rights reserved.
+# Copyright (C) 2017, 2019, 2020, 2026 Yoshiki Shibata. All rights reserved.
 
 export OAK_HOME="$PWD"
 echo ""

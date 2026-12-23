@@ -1,0 +1,37 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+`oak` is a Go CLI (modeled on the `go` tool) that compiles and runs Java exercise solutions and their JUnit tests for in-house Java training courses. It shells out to `javac`/`java`; it is not a general Java build tool. Subcommands: `run`, `test`, `version`, `help`.
+
+## Commands
+
+- Build: `go build -o bin/oak`
+- Go unit tests (only `util_test.go`): `go test ./...` — single test: `go test -run TestName .`
+- Full integration suite: `./all.bash` — sets `OAK_HOME=$PWD`, rebuilds `bin/oak`, then runs `tests/<dir>/run.bash` for each directory listed in the script. Requires a JDK on `PATH`.
+- Single integration test: build first, then `export OAK_HOME=$PWD; cd tests/issues/076 && ./run.bash`
+- New integration test cases must be added by hand to the directory list in `all.bash`. Several cases are JavaFX apps (e.g. `bugfixes/002`, `issues/047`, `issues/066`–`076`), so the full suite needs `PATH_TO_FX` pointing at a JavaFX SDK that matches the JDK (JavaFX 27 for JDK 27); they open windows while running.
+
+Useful global flags (parsed before the subcommand, e.g. `oak -d test`): `-d` debug output (and `exit()` panics instead of exiting, giving a stack trace), `-l` keep the temp bin dir, `-temp` temp dir, `-p N` enable Java preview features for release N, `-trace`/profiling flags in `trace.go`/`profile.go`.
+
+## Environment
+
+- `OAK_HOME` must point at this repo: `junitClassPath()` in `test.go` builds the JUnit classpath from `$OAK_HOME/tools/junit/`, including only jars whose names start with `junit-` or `java-hamcrest-`.
+- `PATH_TO_FX` (optional): when set, JavaFX module options are added to every `javac`/`java` call (`java.go`).
+
+## Architecture
+
+Single `main` package. `main.go` defines a `Command` struct/registry copied from the `go` tool's design; each subcommand lives in its own file (`run.go`, `test.go`, `version.go`) and sets its `Run` func in `init()`.
+
+Key behaviors that span files:
+
+- **Working dir layout.** All output goes to a temp dir (`/tmp/oak` or `C:\Windows\Temp\oak`, see `const*.go`): classes go to `<temp>/bin`, which is deleted and recreated on every invocation (`recreateBin`), *except* the compiled JUnitRunner path, which is kept for speed.
+- **Embedded JUnit runner.** `runner/src/.../JUnitRunner.java` is embedded via `go:embed` (`runner.go`) and written out and compiled once into `<temp>/src<runnerVersion>`. That compile is cached by directory existence, so **if you edit JUnitRunner.java you must bump `runnerVersion` in `runner.go`**, or stale compiled runners will be reused. The runner defaults to JUnit 5 (via `ConsoleLauncher`) and receives `-v` and `-run=<regex>`.
+- **Source discovery is text based, not parser based** (`util.go`, `run.go`): package from the `package` line, main class from `public static void main(` / `static public void main(` (or a JavaFX `start(Stage`), and test files as "imports `org.junit.` and has a line starting with `@Test`". Java `\uXXXX` escapes are unescaped before matching (`unescapeUnicode`).
+- **`src`/`test` layout.** When the package path ends in a `test` or `src` directory, oak changes to the parent and uses `-sourcepath ../src:../test:.`; `test` compiles the matching `src` package first (`compileAllJavaFilesUnderSrc`) and warns about JUnit files found under `src`. All files in the current directory must share one package.
+- **Non-Java files** in the current directory are copied into the bin dir so programs can load resources.
+- **Timeouts and exit codes.** Tests are killed after one minute; `run -t N` / `-k N` set a timeout (with `-k`, a timeout counts as success). Distinct exit codes (compile error, timeout, test failure, no main, …) are defined in `main.go` and are what the `run.bash` scripts check.
+
+External dependency: `github.com/YoshikiShibata/tools` (file listing/reading helpers).

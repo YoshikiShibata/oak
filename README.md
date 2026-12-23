@@ -22,7 +22,7 @@ go install github.com/YoshikiShibata/oak@latest
 
 2. **oak** command will be build as `$GOPATH/bin/oak`.
 
-3. After installing, then set `OAK_HOME` environment variable to the installed directory which is typically `$GOPATH/src/github.com/YoshikiShibata/oak`.
+3. JUnit libraries are embedded in the **oak** command, so you don't need to set `OAK_HOME` environment variable any more. On the first run of `oak test`, they are written into the `junit` directory under the temporary directory (`/tmp/oak` by default).
 
 4. For JavaFX application, you need to install JavaFX SDK from [OpenJFX](https://openjfx.io/). After installing JavaFX SDK, set `PATH_TO_FX` environment variable to its `lib` directory. Now oak automatically use `javafx.controls`, `javafx.fxml`, `javafx.web`, `javafx.swing`, and `javafx.graphics` modules if the environment variable is set, and also enables native access for JavaFX modules.
 The version of JavaFX SDK should match the version of JDK: for example, use JavaFX 27 with JDK 27. Note that an old JavaFX SDK such as JavaFX 19 doesn't work with JDK 26 or later, because its `javafx.web` requires `jdk.jsobject` module which is no longer included in JDK.

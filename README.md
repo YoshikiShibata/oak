@@ -6,7 +6,7 @@ Oak is not a general purpose tool to compile and run any Java projects, but a ut
 Currently following commands are supported:
 
 * oak help 
-* oak run [Java source file] [arguments]
+* oak run [-t seconds | -k seconds] [Java source file] [arguments]
 * oak run [jar file]
 * oak test [-v]
 * oak version
@@ -24,7 +24,8 @@ go install github.com/YoshikiShibata/oak@latest
 
 3. After installing, then set `OAK_HOME` environment variable to the installed directory which is typically `$GOPATH/src/github.com/YoshikiShibata/oak`.
 
-4. For JavaFX application, you need to install JavaFX SDK from [OpenJFX](https://openjfx.io/). After installing JavaFX SDK, set `PATH_TO_FX` environment variable to its `lib` directory. Now oak automatically use `javafx.controls`, `javafx.fxml`, `javafx.web`, and `javafx.swing` modules if the environment variable is set.
+4. For JavaFX application, you need to install JavaFX SDK from [OpenJFX](https://openjfx.io/). After installing JavaFX SDK, set `PATH_TO_FX` environment variable to its `lib` directory. Now oak automatically use `javafx.controls`, `javafx.fxml`, `javafx.web`, `javafx.swing`, and `javafx.graphics` modules if the environment variable is set, and also enables native access for JavaFX modules.
+The version of JavaFX SDK should match the version of JDK: for example, use JavaFX 27 with JDK 27. Note that an old JavaFX SDK such as JavaFX 19 doesn't work with JDK 26 or later, because its `javafx.web` requires `jdk.jsobject` module which is no longer included in JDK.
 
 ## **Commands**
 
@@ -33,8 +34,9 @@ To use oak, you have to change the currently directory to the directory where Ja
 * **help** command shows the help messages.
 
 * **run** command compiles the specified Java file and run its main method. If java file is not specified such as `oak run`, then all `.java` files are searched locally and the first one which has a line starting with either `public static void main` or `static public void main` will be considered as the java file. If no such java file is not found, then jar files are searched locally and the first one will be executed with `-jar`.
+`-t` option specifies a timeout in seconds: if the program doesn't terminate within the timeout, it will be aborted as an error. `-k` option also specifies a timeout in seconds, but the program will be killed and treated as normal termination. `-k` is useful for checking that a program which never terminates, such as a JavaFX application, can be launched. For example, `oak run -k 5` runs the program for five seconds.
 
-* **test** command compiles all JUnit-based test Java files and run all test methods.
+* **test** command compiles all JUnit-based (JUnit 4 and JUnit 5) test Java files and run all test methods.
 `-v` option shows both names of test class and test method. `-run=` option accept a regular expression for filtering test methods. For example, `-run=.` will run all tests.
 If tests will not be completed within one minute, then they will be aborted.
 
@@ -46,4 +48,4 @@ If tests will not be completed within one minute, then they will be aborted.
 * The encoding of Java source files must be UTF-8.
 
 
-Copyright (C) 2016, 2017, 2020 - 2022 Yoshiki Shibata. All rights reserved.
+Copyright (C) 2016, 2017, 2020 - 2022, 2026 Yoshiki Shibata. All rights reserved.

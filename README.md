@@ -17,7 +17,7 @@ To install oak, you need [**go** command](https://golang.org/), which must be Go
 
 1. You have to install oak with the following command:
 ```
-go install github.com/YoshikiShibata/oak@latest 
+go install github.com/YoshikiShibata/oak/v2@latest
 ```
 
 2. **oak** command will be build as `$GOPATH/bin/oak`.

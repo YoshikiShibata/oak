@@ -1,4 +1,4 @@
-module github.com/YoshikiShibata/oak
+module github.com/YoshikiShibata/oak/v2
 
 go 1.18
 

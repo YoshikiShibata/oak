@@ -19,7 +19,7 @@ Useful global flags (parsed before the subcommand, e.g. `oak -d test`): `-d` deb
 ## Environment
 
 - oak itself does not read `OAK_HOME`: the JUnit jars are embedded (see below).
-- `PATH_TO_FX` (optional): when set, JavaFX module options are added to every `javac`/`java` call (`java.go`).
+- `PATH_TO_FX` (optional): when set, JavaFX module options are added to every `javac`/`java` call (`java.go`). The SDK must match the JDK: an old SDK such as JavaFX 19 fails on JDK 26+ (`Module jdk.jsobject not found`), even for non-JavaFX programs, because the options are always added.
 
 ## Architecture
 
@@ -33,6 +33,14 @@ Key behaviors that span files:
 - **Source discovery is text based, not parser based** (`util.go`, `run.go`): package from the `package` line, main class from `public static void main(` / `static public void main(` (or a JavaFX `start(Stage`), and test files as "imports `org.junit.` and has a line starting with `@Test`". Java `\uXXXX` escapes are unescaped before matching (`unescapeUnicode`).
 - **`src`/`test` layout.** When the package path ends in a `test` or `src` directory, oak changes to the parent and uses `-sourcepath ../src:../test:.`; `test` compiles the matching `src` package first (`compileAllJavaFilesUnderSrc`) and warns about JUnit files found under `src`. All files in the current directory must share one package.
 - **Non-Java files** in the current directory are copied into the bin dir so programs can load resources.
+- **java launcher options.** `javaFXOptions()` is for both `javac` and `java`; `javaFXRuntimeOptions()` adds `--enable-native-access` for the JavaFX modules and is for `java` only (`javac` rejects it). `withJavaRuntimeOptions()` adds those plus `--enable-preview` for `-p`; it is used by `java()` and by `run -t/-k`. `javaTimeout()` adds no options itself, so any new caller must add them (the `oak test` path adds the JavaFX ones in `compileAndRunTest`).
 - **Timeouts and exit codes.** Tests are killed after one minute; `run -t N` / `-k N` set a timeout (with `-k`, a timeout counts as success). Distinct exit codes (compile error, timeout, test failure, no main, …) are defined in `main.go` and are what the `run.bash` scripts check.
 
 External dependency: `github.com/YoshikiShibata/tools` (file listing/reading helpers).
+
+## Releases and CI
+
+- The module path is `github.com/YoshikiShibata/oak/v2` (installed with `go install github.com/YoshikiShibata/oak/v2@latest`; the binary is still `oak`). A future major version needs the module path suffix changed too, or Go rejects the tag.
+- Keep `oakVersion` in `version.go` equal to the release tag (without the `v`). Tags are GPG-signed annotated tags (the owner's git config sets `tag.gpgsign`), so create them with `git tag -m vX.Y.Z vX.Y.Z`; GitHub releases are made with `gh release create`.
+- Changes go through a branch and a PR to `master`, merged with a merge commit.
+- CI is only the CodeQL workflow (`.github/workflows/codeql-analysis.yml`); `all.bash` is not run in CI. GitHub disables the workflow after a long period of inactivity; re-enable it with `gh workflow enable CodeQL`.

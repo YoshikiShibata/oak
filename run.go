@@ -172,11 +172,14 @@ func run(runPath, mainSrc string, javaArgs []string) {
 	args = append(args, mainClass)
 	args = append(args, javaArgs...)
 
+	// javaTimeout doesn't add any options by itself, unlike java.
 	if *runTOptionValue > 0 {
-		javaTimeout(args, time.Second*time.Duration(*runTOptionValue),
+		javaTimeout(withJavaRuntimeOptions(args),
+			time.Second*time.Duration(*runTOptionValue),
 			codeMainFailed, codeExecutionTimeout)
 	} else if *runKOptionValue > 0 {
-		javaTimeout(args, time.Second*time.Duration(*runKOptionValue),
+		javaTimeout(withJavaRuntimeOptions(args),
+			time.Second*time.Duration(*runKOptionValue),
 			codeMainFailed, 0) // 0 is normal
 	} else {
 		java(args)

@@ -264,7 +264,7 @@ func compileAndRunTest(runDir, sourcepath, srcFilePath string, options []string)
 	srcPackagePath := strings.Replace(srcFilePath, PS, ".", -1)
 	srcPackagePath = srcPackagePath[:len(srcPackagePath)-len(".java")]
 	args = append(args, srcPackagePath)
-	args = append(javaFXOptions(), args...)
+	args = append(javaFXRuntimeOptions(), args...)
 
 	javaOneMinuteTimeout(args, codeTestsFailed)
 }

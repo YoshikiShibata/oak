@@ -1,4 +1,4 @@
-// Copyright © 2016, 2019, 2020, 2022 Yoshiki Shibata. All rights reserved.
+// Copyright © 2016, 2019, 2020, 2022, 2026 Yoshiki Shibata. All rights reserved.
 
 package main
 
@@ -264,7 +264,7 @@ func compileAndRunTest(runDir, sourcepath, srcFilePath string, options []string)
 	srcPackagePath := strings.Replace(srcFilePath, PS, ".", -1)
 	srcPackagePath = srcPackagePath[:len(srcPackagePath)-len(".java")]
 	args = append(args, srcPackagePath)
-	args = append(javaFXOptions(), args...)
+	args = append(javaFXRuntimeOptions(), args...)
 
 	javaOneMinuteTimeout(args, codeTestsFailed)
 }

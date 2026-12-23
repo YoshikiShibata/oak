@@ -1,4 +1,4 @@
-// Copyright © 2016, 2017, 2019 - 2022 Yoshiki Shibata. All rights reserved.
+// Copyright © 2016, 2017, 2019 - 2022, 2026 Yoshiki Shibata. All rights reserved.
 
 package main
 
@@ -26,6 +26,19 @@ func javaFXOptions() []string {
 	}
 }
 
+// javaFXRuntimeOptions returns the JavaFX options for the java launcher.
+// In addition to javaFXOptions, it enables native access for the JavaFX
+// modules which load native libraries; otherwise the JDK warns about it,
+// and future JDKs will block it. javac does not accept this option.
+func javaFXRuntimeOptions() []string {
+	options := javaFXOptions()
+	if options == nil {
+		return nil
+	}
+	return append(options,
+		"--enable-native-access=javafx.graphics,javafx.media,javafx.web")
+}
+
 func javac(args []string) {
 	dShowCWD()
 	lintOptions := []string{"-Xlint:unchecked", "-Xlint:deprecation"}
@@ -41,12 +54,17 @@ func javac(args []string) {
 
 func java(args []string) {
 	dShowCWD()
+	execCommand("java", withJavaRuntimeOptions(args)...)
+}
+
+// withJavaRuntimeOptions prepends the preview and JavaFX options for the
+// java launcher to args.
+func withJavaRuntimeOptions(args []string) []string {
 	if len(*pFlag) != 0 {
 		previewOption := []string{"--enable-preview"}
 		args = append(previewOption, args...)
 	}
-	args = append(javaFXOptions(), args...)
-	execCommand("java", args...)
+	return append(javaFXRuntimeOptions(), args...)
 }
 
 func execCommand(name string, args ...string) {

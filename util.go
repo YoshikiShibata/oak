@@ -3,10 +3,9 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
-	"log"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/YoshikiShibata/tools/util/files"
@@ -138,79 +137,56 @@ func isJUnitTestFile(dir, file string) bool {
 	return false
 }
 
+// unescapeUnicode translates Unicode escapes in line into the characters.
+//
+// The Java Language Specification says:
+//
+// In addition to the processing implied by the grammar, for each raw
+// input character that is a backslash \, input processing must consider
+// how many other \ characters contiguously precede it, separating it
+// from a non-\ character or the start of the input stream. If this
+// number is even, then the \ is eligible to begin a Unicode escape; if
+// the number is odd, then the \ is not eligible to begin a Unicode escape.
+//
+// Only raw backslashes are counted: a backslash produced by a Unicode escape
+// neither begins another Unicode escape nor precedes a raw backslash.
 func unescapeUnicode(line string) string {
-	index := indexOfUnicodeEscape(line)
-	if index < 0 {
+	if !strings.Contains(line, "\\"+"u") {
 		return line
 	}
 
-	var buf bytes.Buffer
-
-	// write out leading characters
-	if index != 0 {
-		buf.WriteString(line[0:index])
-	}
-
-	// advance index to the correct position: skip repeated 'u'
-	for index++; index < len(line); index++ {
-		if line[index] != 'u' {
-			break
+	var buf strings.Builder
+	backslashes := 0 // the number of raw backslashes contiguously preceding i
+	for i := 0; i < len(line); {
+		c := line[i]
+		if c == '\\' && backslashes%2 == 0 &&
+			i+1 < len(line) && line[i+1] == 'u' {
+			// skip repeated 'u'
+			j := i + 1
+			for j < len(line) && line[j] == 'u' {
+				j++
+			}
+			if j+4 > len(line) {
+				exit(fmt.Errorf("Illegal Unicode Escape: %q", line[i:]), codeError)
+			}
+			r, err := strconv.ParseUint(line[j:j+4], 16, 32)
+			if err != nil {
+				exit(fmt.Errorf("Illegal Unicode Escape: %q", line[i:j+4]),
+					codeError)
+			}
+			buf.WriteRune(rune(r))
+			i = j + 4
+			backslashes = 0
+			continue
 		}
-	}
-	if index == len(line) {
-		exit(fmt.Errorf("Illegal Unicode Escape"), codeError)
-	}
 
-	// parse a Unicode escape sequence
-	var r rune
-	n, err := fmt.Sscanf(line[index:index+4], "%X", &r)
-	if err != nil {
-		exit(err, codeError)
-	}
-	if n != 1 {
-		log.Printf("n is %d, but want 1(%q)\n", n, line[index:index+4])
-		exit(err, codeError)
-	}
-	_, err = buf.WriteRune(r)
-	if err != nil {
-		exit(err, codeError)
-	}
-
-	// flush out remaining characters
-	buf.WriteString(line[index+4:])
-
-	return unescapeUnicode(buf.String())
-}
-
-func indexOfUnicodeEscape(line string) int {
-	index := strings.Index(line, `\u`)
-	if index < 0 {
-		return index
-	}
-
-	// From the Java Language Specification
-	//
-	// In addition to the processing implied by the grammar, for each raw
-	// input character that is a backslash \, input processing must consider
-	// how many other \ characters contiguously precede it, separating it
-	// from a non-\ character or the start of the input stream. If this
-	// number is even, then the \ is eligible to begin a Unicode escape; if
-	// the number is odd, then the \ is not eligible to begin a Unicode escape.
-	count := 0
-	for i := index; i >= 0; i-- {
-		if line[i] != '\\' {
-			break
+		if c == '\\' {
+			backslashes++
+		} else {
+			backslashes = 0
 		}
-		count++
+		buf.WriteByte(c)
+		i++
 	}
-
-	if (count % 2) == 1 {
-		return index
-	}
-
-	nextIndex := indexOfUnicodeEscape(line[index+2:])
-	if nextIndex < 0 {
-		return -1
-	}
-	return index + 2 + nextIndex
+	return buf.String()
 }

@@ -80,6 +80,7 @@ func (c *Command) Runnable() bool {
 var commands = []*Command{
 	cmdRun,
 	cmdTest,
+	cmdDoc,
 	cmdVersion,
 }
 

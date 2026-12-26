@@ -55,7 +55,8 @@ for dir in simpleRun \
 		issues/068 \
 		issues/071 \
 		issues/074 \
-		issues/076;
+		issues/076 \
+		doc;
 do
     cd "$TOP_DIR/tests/$dir"
 	echo ""

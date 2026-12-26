@@ -16,6 +16,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Useful global flags (parsed before the subcommand, e.g. `oak -d test`): `-d` debug output (and `exit()` panics instead of exiting, giving a stack trace), `-l` keep the temp bin dir, `-temp` temp dir, `-p N` enable Java preview features for release N, `-trace`/profiling flags in `trace.go`/`profile.go`.
 
+## Test-First Development
+
+Test-first development is mandatory for all behavioral changes.
+
+- Write tests before implementing the behavior.
+- Verify that the tests fail for the expected reason (RED).
+- A compile error is not RED: if a test calls a function that doesn't exist yet, first add a stub with an empty body (returning zero values) so that the test compiles and fails on its assertions.
+- For behavior that is hard to unit test, such as `javac`/`java` invocations, JavaFX, and exit codes, write an integration test `tests/<dir>/run.bash`, add the directory to `all.bash`, and confirm RED with it before the change.
+- Implement the behavior and verify that the tests pass (GREEN).
+- Refactor while keeping the tests passing.
+- For bug fixes, write a failing regression test before the fix.
+- Do not skip RED without explicit approval.
+- Never weaken tests merely to make them pass.
+
 ## Environment
 
 - oak itself does not read `OAK_HOME`: the JUnit jars are embedded (see below).

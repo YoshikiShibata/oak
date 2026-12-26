@@ -13,6 +13,21 @@ public class Foo {
     private final int value = bar();
 
     /**
+     * The maximum value.
+     */
+    @Native public static final int MAX = 10;
+
+    /**
+     * Twice the maximum value.
+     */
+    public static final int TWICE = 2 * MAX;
+
+    /**
+     * The separator.
+     */
+    public static final String SEP = ";";
+
+    /**
      * Returns zero.
      *
      * @return zero

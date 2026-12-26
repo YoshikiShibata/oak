@@ -18,19 +18,21 @@ import (
 )
 
 var cmdDoc = &Command{
-	UsageLine: "doc [package.]class[.method]",
-	Short:     "show Javadoc of a Java class or method",
+	UsageLine: "doc [package.]class[.member]",
+	Short:     "show Javadoc of a Java class, method or field",
 	Long: `
-Doc shows the Javadoc of the specified class or method, which is read from
+Doc shows the Javadoc of the specified class, method, field or enum constant,
+which is read from
 the Java source files under the directory specified by the PATH_TO_JAVA_SRC
 environment variable. For example:
 
     oak doc Integer.hashCode
+    oak doc Integer.MAX_VALUE
     oak doc java.util.List.size
     oak doc String
 
-If the class exists in more than one package, or the method is overloaded,
-you are asked to select one of them.
+If the class exists in more than one package, or more than one member has
+the name (such as overloaded methods), you are asked to select one of them.
 `,
 }
 
@@ -67,20 +69,12 @@ func runDoc(cmd *Command, args []string) {
 			codeError)
 	}
 
-	pkg, class, method := parseDocTarget(args[0])
-	if class == "" {
-		cmd.Usage()
-	}
-
-	srcs, err := findClassSources(root, class)
+	class, member, srcs, err := resolveDocTarget(root, args[0])
 	if err != nil {
 		exit(err, codeError)
 	}
-	if pkg != "" {
-		srcs = filterByPackage(srcs, pkg)
-	}
-	if len(srcs) == 0 {
-		exit(fmt.Errorf("class %s is not found", qualify(pkg, class)), codeError)
+	if class == "" {
+		cmd.Usage()
 	}
 
 	names := make([]string, len(srcs))
@@ -93,12 +87,12 @@ func runDoc(cmd *Command, args []string) {
 	if err != nil {
 		exit(err, codeError)
 	}
-	entries := findJavadocs(lines, class, method)
+	entries := findJavadocs(lines, class, member)
 	if len(entries) == 0 {
-		if method == "" {
+		if member == "" {
 			exit(fmt.Errorf("Javadoc of %s is not found", src.name), codeError)
 		}
-		exit(fmt.Errorf("Javadoc of %s.%s is not found", src.name, method),
+		exit(fmt.Errorf("Javadoc of %s.%s is not found", src.name, member),
 			codeError)
 	}
 
@@ -106,27 +100,70 @@ func runDoc(cmd *Command, args []string) {
 	for i, e := range entries {
 		signatures[i] = e.signature
 	}
-	entry := entries[choose("Select a method", signatures)]
+	entry := entries[choose("Select a member", signatures)]
 
 	fmt.Printf("%s\n\n%s\n\n%s\n", src.name, entry.signature,
 		formatJavadoc(entry.comment))
 }
 
+// resolveDocTarget resolves the argument of the doc command into a class
+// name, a member name and the source files of the class. If the last element
+// of the argument starts with an upper case letter, it is a class name such as
+// java.net.URL, or a member name such as Integer.MAX_VALUE: it is tried as a
+// class name first, and then as a member name.
+func resolveDocTarget(root, target string) (class, member string, srcs []classSource, err error) {
+	pkg, class, member := parseDocTarget(target)
+	srcs, err = findClassSourcesInPackage(root, pkg, class)
+	if err != nil || len(srcs) > 0 {
+		return class, member, srcs, err
+	}
+
+	if member == "" && pkg != "" {
+		parts := strings.Split(pkg, ".")
+		altClass := parts[len(parts)-1]
+		altPkg := strings.Join(parts[:len(parts)-1], ".")
+		altSrcs, err := findClassSourcesInPackage(root, altPkg, altClass)
+		if err != nil {
+			return "", "", nil, err
+		}
+		if len(altSrcs) > 0 {
+			return altClass, class, altSrcs, nil
+		}
+	}
+	return "", "", nil, fmt.Errorf("class %s is not found", qualify(pkg, class))
+}
+
 // parseDocTarget splits the argument of the doc command into a package name,
-// a class name and a method name. A method name is assumed to start with
-// a lower case letter.
-func parseDocTarget(target string) (pkg, class, method string) {
+// a class name and a member name. Only a member name starting with a lower
+// case letter is recognized as a member name.
+func parseDocTarget(target string) (pkg, class, member string) {
 	parts := strings.Split(target, ".")
 	if len(parts) > 1 {
 		last := parts[len(parts)-1]
 		if last != "" && unicode.IsLower([]rune(last)[0]) {
-			method = last
+			member = last
 			parts = parts[:len(parts)-1]
 		}
 	}
 	class = parts[len(parts)-1]
 	pkg = strings.Join(parts[:len(parts)-1], ".")
-	return pkg, class, method
+	return pkg, class, member
+}
+
+// findClassSourcesInPackage finds the source files of the class in the
+// package. If pkg is empty, the class in any package is found.
+func findClassSourcesInPackage(root, pkg, class string) ([]classSource, error) {
+	if class == "" {
+		return nil, nil
+	}
+	srcs, err := findClassSources(root, class)
+	if err != nil {
+		return nil, err
+	}
+	if pkg != "" {
+		srcs = filterByPackage(srcs, pkg)
+	}
+	return srcs, nil
 }
 
 func qualify(pkg, class string) string {
@@ -208,16 +245,18 @@ func choose(prompt string, items []string) int {
 // a declaration following a Javadoc comment.
 const maxDeclarationLines = 20
 
-// findJavadocs finds the Javadoc comments of the method in the source lines.
-// If method is empty, the Javadoc comment of the class is searched.
-func findJavadocs(lines []string, class, method string) []docEntry {
-	var re *regexp.Regexp
-	if method == "" {
-		re = regexp.MustCompile(`\b(class|interface|enum|record)\s+` +
+// findJavadocs finds the Javadoc comments of the member (a method, a field
+// or an enum constant) in the source lines. If member is empty, the Javadoc
+// comment of the class is searched.
+func findJavadocs(lines []string, class, member string) []docEntry {
+	var classRe, callRe, fieldRe *regexp.Regexp
+	if member == "" {
+		classRe = regexp.MustCompile(`\b(class|interface|enum|record)\s+` +
 			regexp.QuoteMeta(class) + `\b`)
 	} else {
-		re = regexp.MustCompile(`(^|[^\w$.])` + regexp.QuoteMeta(method) +
-			`\s*\(`)
+		name := `(^|[^\w$.])` + regexp.QuoteMeta(member)
+		callRe = regexp.MustCompile(name + `\s*\(`)
+		fieldRe = regexp.MustCompile(name + `\s*(=|,|$)`)
 	}
 
 	var entries []docEntry
@@ -245,22 +284,39 @@ func findJavadocs(lines []string, class, method string) []docEntry {
 		if !ok {
 			continue
 		}
-		loc := re.FindStringIndex(decl)
-		if loc == nil {
+		if member == "" {
+			if classRe.MatchString(decl) {
+				entries = append(entries, docEntry{signature: decl, comment: comment})
+				break
+			}
 			continue
 		}
-		if method != "" {
-			// exclude a field initialized by calling the method
-			if eq := strings.Index(decl, "="); eq >= 0 && eq < loc[1] {
-				continue
-			}
-		}
-		entries = append(entries, docEntry{signature: decl, comment: comment})
-		if method == "" {
-			break
+		if isMemberDeclaration(decl, callRe, fieldRe) {
+			entries = append(entries, docEntry{signature: decl, comment: comment})
 		}
 	}
 	return entries
+}
+
+// isMemberDeclaration reports whether decl declares the member: a method or
+// an enum constant with arguments matched by callRe, or a field or an enum
+// constant without arguments matched by fieldRe.
+func isMemberDeclaration(decl string, callRe, fieldRe *regexp.Regexp) bool {
+	eq := strings.Index(decl, "=")
+	// exclude a field initialized by calling the method
+	if loc := callRe.FindStringIndex(decl); loc != nil {
+		if eq < 0 || eq > loc[1] {
+			return true
+		}
+	}
+	// exclude a parameter of a method, and a field initialized with the field
+	if loc := fieldRe.FindStringIndex(decl); loc != nil {
+		p := strings.Index(decl, "(")
+		if (p < 0 || p > loc[0]) && (eq < 0 || eq > loc[0]) {
+			return true
+		}
+	}
+	return false
 }
 
 // readDeclaration reads the declaration from lines and returns it without
@@ -282,18 +338,70 @@ func readDeclaration(lines []string) (string, bool) {
 		buf.WriteString(line)
 		buf.WriteString(" ")
 
-		decl := stripAnnotations(buf.String())
-		if end := strings.IndexAny(decl, "{;="); end >= 0 {
-			if decl[end] != '=' {
-				decl = decl[:end]
-			}
-			decl = strings.Join(strings.Fields(decl), " ")
+		decl := strings.TrimSpace(stripAnnotations(buf.String()))
+		end := indexOutsideLiterals(decl, "{;")
+		if end < 0 && strings.HasSuffix(decl, ",") && isBalanced(decl) {
+			// an enum constant followed by other constants
+			end = len(decl) - 1
+		}
+		if end >= 0 {
+			decl = strings.Join(strings.Fields(decl[:end]), " ")
 			decl = strings.ReplaceAll(decl, "( ", "(")
 			decl = strings.ReplaceAll(decl, " )", ")")
+			decl = strings.TrimSpace(strings.TrimSuffix(decl, "="))
 			return decl, true
 		}
 	}
 	return "", false
+}
+
+// indexOutsideLiterals returns the index of the first byte of s which is one
+// of chars and is not in a string or character literal, or -1.
+func indexOutsideLiterals(s, chars string) int {
+	var quote byte // the quote of the current literal, or 0
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case quote != 0 && c == '\\':
+			i++ // skip the escaped character
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case strings.IndexByte(chars, c) >= 0:
+			return i
+		}
+	}
+	return -1
+}
+
+// isBalanced reports whether parentheses and angle brackets outside literals
+// are balanced in s, so that a trailing comma doesn't separate parameters
+// or type parameters.
+func isBalanced(s string) bool {
+	parens, angles := 0, 0
+	for i := 0; i < len(s); {
+		j := indexOutsideLiterals(s[i:], "()<>")
+		if j < 0 {
+			break
+		}
+		i += j
+		switch s[i] {
+		case '(':
+			parens++
+		case ')':
+			parens--
+		case '<':
+			angles++
+		case '>':
+			if i == 0 || s[i-1] != '-' { // not a lambda arrow
+				angles--
+			}
+		}
+		i++
+	}
+	return parens == 0 && angles == 0
 }
 
 // stripAnnotations removes annotations such as @Override and

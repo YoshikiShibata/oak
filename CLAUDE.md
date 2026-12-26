@@ -33,7 +33,7 @@ Test-first development is mandatory for all behavioral changes.
 ## Environment
 
 - oak itself does not read `OAK_HOME`: the JUnit jars are embedded (see below).
-- `PATH_TO_JAVA_SRC`: used only by `oak doc` (`doc.go`); a directory where the JDK's `lib/src.zip` is extracted. `doc` walks it for `<Class>.java`, finds Javadoc comments of the class or a member (method, field or enum constant) text based (no parser); an upper case last element such as `Integer.MAX_VALUE` is tried as a class first and then as a member (`resolveDocTarget`), and asks on stdin when several packages or overloads match. Its integration test `tests/doc` uses a fake source tree, so it doesn't need the JDK sources.
+- `PATH_TO_JAVA_SRC`: used only by `oak doc` (`doc.go`); a directory where the JDK's `lib/src.zip` is extracted. `doc` walks it for `<Class>.java`, finds Javadoc comments of the class or a member (method, field or enum constant) text based (no parser); an upper case last element such as `Integer.MAX_VALUE` is tried as a class first and then as a member (`resolveDocTarget`), and asks on stdin when several packages or overloads match. `-src` doesn't rely on Javadoc: `findMemberSources` scans the source skipping comments, literals and method bodies, and finds members of the top-level class only. Its integration test `tests/doc` uses a fake source tree, so it doesn't need the JDK sources.
 - `PATH_TO_FX` (optional): when set, JavaFX module options are added to every `javac`/`java` call (`java.go`). The SDK must match the JDK: an old SDK such as JavaFX 19 fails on JDK 26+ (`Module jdk.jsobject not found`), even for non-JavaFX programs, because the options are always added.
 
 ## Architecture

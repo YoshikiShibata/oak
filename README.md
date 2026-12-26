@@ -9,7 +9,7 @@ Currently following commands are supported:
 * oak run [-t seconds | -k seconds] [Java source file] [arguments]
 * oak run [jar file]
 * oak test [-v]
-* oak doc [package.]class[.member]
+* oak doc [-src] [package.]class[.member]
 * oak version
 
 ##  **How To Install:**
@@ -43,7 +43,7 @@ To use oak, you have to change the currently directory to the directory where Ja
 `-v` option shows both names of test class and test method. `-run=` option accept a regular expression for filtering test methods. For example, `-run=.` will run all tests.
 If tests will not be completed within one minute, then they will be aborted.
 
-* **doc** command shows the Javadoc of a class, a method, a field or an enum constant, which is read from the Java source files under the directory specified by `PATH_TO_JAVA_SRC` environment variable. For example, `oak doc Integer.hashCode` shows the Javadoc of `hashCode` method of `Integer` class, `oak doc Integer.MAX_VALUE` shows the Javadoc of `MAX_VALUE` constant, and `oak doc Integer` shows the Javadoc of `Integer` class itself. A package name can be also specified such as `oak doc java.util.List.size`. If the class exists in more than one package, or more than one member has the name (such as overloaded methods), you are asked to select one of them by its number. Unlike other commands, `doc` command can be run in any directory.
+* **doc** command shows the Javadoc of a class, a method, a field or an enum constant, which is read from the Java source files under the directory specified by `PATH_TO_JAVA_SRC` environment variable. For example, `oak doc Integer.hashCode` shows the Javadoc of `hashCode` method of `Integer` class, `oak doc Integer.MAX_VALUE` shows the Javadoc of `MAX_VALUE` constant, and `oak doc Integer` shows the Javadoc of `Integer` class itself. A package name can be also specified such as `oak doc java.util.List.size`. If the class exists in more than one package, or more than one member has the name (such as overloaded methods), you are asked to select one of them by its number. `-src` option shows the source code instead of the Javadoc: for example, `oak doc -src Integer.hashCode` shows the lines of `hashCode` method from its annotations to its closing brace as they are, and `oak doc -src Integer` shows the whole source file. With `-src`, members without Javadoc such as private methods are also found, but members of nested classes are not. Unlike other commands, `doc` command can be run in any directory.
 
 * **version** command shows the version of the oak command.
 

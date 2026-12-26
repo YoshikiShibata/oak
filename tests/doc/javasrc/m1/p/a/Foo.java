@@ -61,4 +61,23 @@ public class Foo {
     // no Javadoc
     public void qux() {
     }
+
+    private int helper(int n) {
+        if (n > 0) { // }
+            return n;
+        }
+        char c = '{'; /* { */
+        return "}".length();
+    }
+
+    static final Runnable R = new Runnable() {
+        public void run() {
+        }
+    };
+
+    static class Inner {
+        public int bar() {
+            return 1;
+        }
+    }
 }

@@ -7,7 +7,7 @@ import (
 	"runtime"
 )
 
-const oakVersion = "2.0.0"
+const oakVersion = "2.1.0"
 
 var cmdVersion = &Command{
 	Run:       runVersion,

@@ -33,9 +33,13 @@ expect '9\n2\n' Foo.bar 'Returns one.'
 # no selection is needed with a package name
 expect '' p.a.Foo.baz 'Does nothing.'
 expect '' p.b.Foo 'Foo in p.b.'
+# fields and enum constants
+expect '' p.a.Foo.MAX 'public static final int MAX = 10'
+expect '' p.a.Foo.SEP 'The separator.'
+expect '' Color.GREEN 'Green color.'
 
 # errors
-for target in p.a.Foo.qux p.a.Foo.nothing Bar.bar p.c.Foo
+for target in p.a.Foo.qux p.a.Foo.nothing p.a.Foo.NOPE Bar.bar Bar.MAX p.c.Foo
 do
     if "$OAK" doc "$target" < /dev/null
     then

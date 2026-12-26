@@ -145,6 +145,81 @@ func TestResolveDocTarget(t *testing.T) {
 	}
 }
 
+func TestFindMemberSources(t *testing.T) {
+	type source struct {
+		signature, first, last string
+	}
+
+	for _, test := range []struct {
+		file, class, member string
+		want                []source
+	}{
+		{"m1/p/a/Foo.java", "Foo", "bar", []source{
+			{"public int bar()", "    @Override", "    }"},
+			{"public int bar(int x)", `    @Deprecated(since = "1",`, "    }"},
+		}},
+		{"m1/p/a/Foo.java", "Foo", "helper", []source{
+			{"private int helper(int n)", "    private int helper(int n) {", "    }"},
+		}},
+		{"m1/p/a/Foo.java", "Foo", "qux", []source{
+			{"public void qux()", "    public void qux() {", "    }"},
+		}},
+		{"m1/p/a/Foo.java", "Foo", "MAX", []source{
+			{"public static final int MAX = 10",
+				"    @Native public static final int MAX = 10;",
+				"    @Native public static final int MAX = 10;"},
+		}},
+		{"m1/p/a/Foo.java", "Foo", "SEP", []source{
+			{`public static final String SEP = ";"`,
+				`    public static final String SEP = ";";`,
+				`    public static final String SEP = ";";`},
+		}},
+		{"m1/p/a/Foo.java", "Foo", "R", []source{
+			{"static final Runnable R = new Runnable() { public void run() { } }",
+				"    static final Runnable R = new Runnable() {", "    };"},
+		}},
+		{"m1/p/a/Foo.java", "Foo", "run", nil},
+		{"m1/p/a/Foo.java", "Foo", "nothing", nil},
+		{"m1/p/a/Color.java", "Color", "RED", []source{
+			{"RED(1)", "    RED(1),", "    RED(1),"},
+		}},
+		{"m1/p/a/Color.java", "Color", "GREEN", []source{
+			{"GREEN", "    @Deprecated", "    GREEN,"},
+		}},
+		{"m1/p/a/Color.java", "Color", "BLUE", []source{
+			{"BLUE", "    BLUE;", "    BLUE;"},
+		}},
+	} {
+		lines, err := files.ReadAllLines(filepath.Join(testJavaSrc, test.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []source
+		for _, m := range findMemberSources(lines, test.class, test.member) {
+			got = append(got, source{m.signature, lines[m.start], lines[m.end]})
+		}
+		if !reflect.DeepEqual(got, test.want) {
+			t.Errorf("findMemberSources(%s, %q) = %q, want %q",
+				test.file, test.member, got, test.want)
+		}
+	}
+}
+
+func TestNormalizeDeclaration(t *testing.T) {
+	for _, test := range []struct {
+		decl, want string
+	}{
+		{"@Override\n    public  int bar( )", "public int bar()"},
+		{`@Deprecated(since = "1",` + "\n forRemoval = true)\n public int bar(\n int x )",
+			"public int bar(int x)"},
+		{"public static final int MAX = 10", "public static final int MAX = 10"},
+	} {
+		if got := normalizeDeclaration(test.decl); got != test.want {
+			t.Errorf("normalizeDeclaration(%q) = %q, want %q", test.decl, got, test.want)
+		}
+	}
+}
+
 func TestFormatJavadoc(t *testing.T) {
 	for _, test := range []struct {
 		comment []string

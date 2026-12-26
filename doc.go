@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -18,13 +19,12 @@ import (
 )
 
 var cmdDoc = &Command{
-	UsageLine: "doc [package.]class[.member]",
+	UsageLine: "doc [-src] [package.]class[.member]",
 	Short:     "show Javadoc of a Java class, method or field",
 	Long: `
 Doc shows the Javadoc of the specified class, method, field or enum constant,
-which is read from
-the Java source files under the directory specified by the PATH_TO_JAVA_SRC
-environment variable. For example:
+which is read from the Java source files under the directory specified by
+the PATH_TO_JAVA_SRC environment variable. For example:
 
     oak doc Integer.hashCode
     oak doc Integer.MAX_VALUE
@@ -33,11 +33,22 @@ environment variable. For example:
 
 If the class exists in more than one package, or more than one member has
 the name (such as overloaded methods), you are asked to select one of them.
+
+The -src flag shows the source code instead of the Javadoc: the whole source
+file of the class, or the lines of the member from its annotations to its end,
+as they are. Members without Javadoc, such as private methods, are also found.
+
+    oak doc -src Integer.hashCode
 `,
 }
 
+var docFlag = flag.NewFlagSet("doc flag", flag.ContinueOnError)
+var docSrcFlag *bool
+
 func init() {
 	cmdDoc.Run = runDoc
+
+	docSrcFlag = docFlag.Bool("src", false, "show the source code")
 }
 
 // docInput is used for reading the user's selections.
@@ -56,6 +67,10 @@ type docEntry struct {
 }
 
 func runDoc(cmd *Command, args []string) {
+	if err := docFlag.Parse(args); err != nil {
+		exit(err, codeError)
+	}
+	args = docFlag.Args()
 	if len(args) != 1 {
 		cmd.Usage()
 	}
@@ -87,6 +102,10 @@ func runDoc(cmd *Command, args []string) {
 	if err != nil {
 		exit(err, codeError)
 	}
+	if *docSrcFlag {
+		showSource(root, src, lines, class, member)
+		return
+	}
 	entries := findJavadocs(lines, class, member)
 	if len(entries) == 0 {
 		if member == "" {
@@ -104,6 +123,34 @@ func runDoc(cmd *Command, args []string) {
 
 	fmt.Printf("%s\n\n%s\n\n%s\n", src.name, entry.signature,
 		formatJavadoc(entry.comment))
+}
+
+// showSource shows the whole source file of the class if member is empty,
+// or the source lines of the member.
+func showSource(root string, src classSource, lines []string, class, member string) {
+	path, err := filepath.Rel(root, src.path)
+	if err != nil {
+		path = src.path
+	}
+
+	start, end := 0, len(lines)-1
+	if member != "" {
+		members := findMemberSources(lines, class, member)
+		if len(members) == 0 {
+			exit(fmt.Errorf("%s.%s is not found", src.name, member), codeError)
+		}
+		signatures := make([]string, len(members))
+		for i, m := range members {
+			signatures[i] = m.signature
+		}
+		m := members[choose("Select a member", signatures)]
+		start, end = m.start, m.end
+	}
+
+	fmt.Printf("%s (%s:%d)\n\n", src.name, filepath.ToSlash(path), start+1)
+	for _, line := range lines[start : end+1] {
+		fmt.Println(line)
+	}
 }
 
 // resolveDocTarget resolves the argument of the doc command into a class
@@ -319,6 +366,227 @@ func isMemberDeclaration(decl string, callRe, fieldRe *regexp.Regexp) bool {
 	return false
 }
 
+// memberSource is the source lines of a member.
+type memberSource struct {
+	signature  string
+	start, end int // line indexes of the first and last lines (inclusive)
+}
+
+// typeDeclRe matches the header of a type declaration.
+var typeDeclRe = regexp.MustCompile(`(^|[^\w$.])(class|interface|enum|record)\s+([\w$]+)`)
+
+// findMemberSources finds the source lines of the member (a method, a field
+// or an enum constant) of the class, with or without Javadoc comments.
+// Members of nested classes are not included.
+//
+// The source is scanned at the level of type bodies: the text up to the next
+// ';', '{' or '}' outside comments and literals is the header of a member.
+// The bodies of methods and initializers are skipped.
+func findMemberSources(lines []string, class, member string) []memberSource {
+	unescaped := make([]string, len(lines))
+	for i, line := range lines {
+		unescaped[i] = unescapeUnicode(line)
+	}
+	src := strings.Join(unescaped, "\n")
+	lineStarts := []int{0}
+	for i := 0; i < len(src); i++ {
+		if src[i] == '\n' {
+			lineStarts = append(lineStarts, i+1)
+		}
+	}
+	lineOf := func(offset int) int {
+		return sort.Search(len(lineStarts), func(i int) bool {
+			return lineStarts[i] > offset
+		}) - 1
+	}
+
+	name := `(^|[^\w$.])` + regexp.QuoteMeta(member)
+	callRe := regexp.MustCompile(name + `\s*\(`)
+	fieldRe := regexp.MustCompile(name + `\s*(=|,|$)`)
+
+	type typeFrame struct {
+		name          string
+		enum          bool
+		constantsDone bool // the enum constants are followed by ';'
+	}
+	var types []typeFrame
+	var result []memberSource
+
+	var header strings.Builder
+	headerStart := -1 // offset of the first character of the header
+	parens := 0
+	reset := func() {
+		header.Reset()
+		headerStart = -1
+		parens = 0
+	}
+	appendHeader := func(offset int, text string) {
+		if headerStart < 0 {
+			headerStart = offset
+		}
+		header.WriteString(text)
+	}
+	record := func(end int) {
+		if headerStart < 0 || len(types) == 0 || types[len(types)-1].name != class {
+			return
+		}
+		decl := normalizeDeclaration(header.String())
+		if isMemberDeclaration(decl, callRe, fieldRe) {
+			result = append(result, memberSource{
+				signature: decl,
+				start:     lineOf(headerStart),
+				end:       lineOf(end),
+			})
+		}
+	}
+
+	for i := 0; i < len(src); {
+		c := src[i]
+		switch {
+		case strings.HasPrefix(src[i:], "//"), strings.HasPrefix(src[i:], "/*"):
+			i = skipComment(src, i)
+			if headerStart >= 0 {
+				header.WriteByte(' ')
+			}
+		case c == '"' || c == '\'':
+			j := skipLiteral(src, i)
+			appendHeader(i, src[i:j])
+			i = j
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+			if headerStart >= 0 {
+				header.WriteByte(' ')
+			}
+			i++
+		case c == '(':
+			parens++
+			appendHeader(i, "(")
+			i++
+		case c == ')':
+			parens--
+			appendHeader(i, ")")
+			i++
+		case c == '{':
+			h := stripAnnotations(header.String())
+			if parens > 0 || indexOutsideLiterals(h, "=") >= 0 {
+				// an array initializer, an anonymous class or a lambda
+				j := skipBlock(src, i)
+				appendHeader(i, src[i:j])
+				i = j
+				continue
+			}
+			if m := typeDeclRe.FindStringSubmatch(h); m != nil {
+				types = append(types, typeFrame{name: m[3], enum: m[2] == "enum"})
+				reset()
+				i++
+				continue
+			}
+			// the body of a method, a constructor, an initializer or
+			// an enum constant
+			j := skipBlock(src, i)
+			record(j - 1)
+			reset()
+			i = j
+		case c == '}':
+			record(i - 1)
+			reset()
+			if len(types) > 0 {
+				types = types[:len(types)-1]
+			}
+			i++
+		case c == ';':
+			record(i)
+			reset()
+			if len(types) > 0 && types[len(types)-1].enum {
+				types[len(types)-1].constantsDone = true
+			}
+			i++
+		case c == ',' && parens == 0 && len(types) > 0 &&
+			types[len(types)-1].enum && !types[len(types)-1].constantsDone:
+			// an enum constant followed by other constants
+			record(i)
+			reset()
+			i++
+		default:
+			appendHeader(i, src[i:i+1])
+			i++
+		}
+	}
+	return result
+}
+
+// skipComment returns the offset just after the comment starting at i.
+func skipComment(src string, i int) int {
+	if strings.HasPrefix(src[i:], "//") {
+		if j := strings.IndexByte(src[i:], '\n'); j >= 0 {
+			return i + j
+		}
+		return len(src)
+	}
+	if j := strings.Index(src[i+2:], "*/"); j >= 0 {
+		return i + 2 + j + 2
+	}
+	return len(src)
+}
+
+// skipLiteral returns the offset just after the string literal, the text
+// block or the character literal starting at i.
+func skipLiteral(src string, i int) int {
+	if strings.HasPrefix(src[i:], `"""`) {
+		for j := i + 3; j < len(src); j++ {
+			if src[j] == '\\' {
+				j++
+			} else if strings.HasPrefix(src[j:], `"""`) {
+				return j + 3
+			}
+		}
+		return len(src)
+	}
+	quote := src[i]
+	for j := i + 1; j < len(src); j++ {
+		switch src[j] {
+		case '\\':
+			j++
+		case quote, '\n':
+			return j + 1
+		}
+	}
+	return len(src)
+}
+
+// skipBlock returns the offset just after the '}' matching the '{' at i.
+func skipBlock(src string, i int) int {
+	depth := 0
+	for i < len(src) {
+		switch c := src[i]; {
+		case strings.HasPrefix(src[i:], "//"), strings.HasPrefix(src[i:], "/*"):
+			i = skipComment(src, i)
+			continue
+		case c == '"' || c == '\'':
+			i = skipLiteral(src, i)
+			continue
+		case c == '{':
+			depth++
+		case c == '}':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		}
+		i++
+	}
+	return len(src)
+}
+
+// normalizeDeclaration returns the declaration without annotations and
+// redundant spaces.
+func normalizeDeclaration(decl string) string {
+	decl = strings.Join(strings.Fields(decl), " ")
+	decl = strings.Join(strings.Fields(stripAnnotations(decl)), " ")
+	decl = strings.ReplaceAll(decl, "( ", "(")
+	decl = strings.ReplaceAll(decl, " )", ")")
+	return strings.TrimSpace(strings.TrimSuffix(decl, "="))
+}
+
 // readDeclaration reads the declaration from lines and returns it without
 // annotations, the body, and redundant spaces.
 func readDeclaration(lines []string) (string, bool) {
@@ -345,11 +613,7 @@ func readDeclaration(lines []string) (string, bool) {
 			end = len(decl) - 1
 		}
 		if end >= 0 {
-			decl = strings.Join(strings.Fields(decl[:end]), " ")
-			decl = strings.ReplaceAll(decl, "( ", "(")
-			decl = strings.ReplaceAll(decl, " )", ")")
-			decl = strings.TrimSpace(strings.TrimSuffix(decl, "="))
-			return decl, true
+			return normalizeDeclaration(decl[:end]), true
 		}
 	}
 	return "", false

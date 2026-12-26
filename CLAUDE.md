@@ -4,12 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`oak` is a Go CLI (modeled on the `go` tool) that compiles and runs Java exercise solutions and their JUnit tests for in-house Java training courses. It shells out to `javac`/`java`; it is not a general Java build tool. Subcommands: `run`, `test`, `version`, `help`.
+`oak` is a Go CLI (modeled on the `go` tool) that compiles and runs Java exercise solutions and their JUnit tests for in-house Java training courses. It shells out to `javac`/`java`; it is not a general Java build tool. Subcommands: `run`, `test`, `doc`, `version`, `help`.
 
 ## Commands
 
 - Build: `go build -o bin/oak`
-- Go unit tests (only `util_test.go`): `go test ./...` — single test: `go test -run TestName .`
+- Go unit tests (`util_test.go`, `doc_test.go`): `go test ./...` — single test: `go test -run TestName .`
 - Full integration suite: `./all.bash` — sets `OAK_HOME=$PWD` (only so the test scripts can find `$OAK_HOME/bin/oak`), rebuilds `bin/oak`, then runs `tests/<dir>/run.bash` for each directory listed in the script. Requires a JDK on `PATH`.
 - Single integration test: build first, then `export OAK_HOME=$PWD; cd tests/issues/076 && ./run.bash`
 - New integration test cases must be added by hand to the directory list in `all.bash`. Several cases are JavaFX apps (e.g. `bugfixes/002`, `issues/047`, `issues/066`–`076`), so the full suite needs `PATH_TO_FX` pointing at a JavaFX SDK that matches the JDK (JavaFX 27 for JDK 27); they open windows while running.
@@ -19,11 +19,12 @@ Useful global flags (parsed before the subcommand, e.g. `oak -d test`): `-d` deb
 ## Environment
 
 - oak itself does not read `OAK_HOME`: the JUnit jars are embedded (see below).
+- `PATH_TO_JAVA_SRC`: used only by `oak doc` (`doc.go`); a directory where the JDK's `lib/src.zip` is extracted. `doc` walks it for `<Class>.java`, finds Javadoc comments text based (no parser), and asks on stdin when several packages or overloads match. Its integration test `tests/doc` uses a fake source tree, so it doesn't need the JDK sources.
 - `PATH_TO_FX` (optional): when set, JavaFX module options are added to every `javac`/`java` call (`java.go`). The SDK must match the JDK: an old SDK such as JavaFX 19 fails on JDK 26+ (`Module jdk.jsobject not found`), even for non-JavaFX programs, because the options are always added.
 
 ## Architecture
 
-Single `main` package. `main.go` defines a `Command` struct/registry copied from the `go` tool's design; each subcommand lives in its own file (`run.go`, `test.go`, `version.go`) and sets its `Run` func in `init()`.
+Single `main` package. `main.go` defines a `Command` struct/registry copied from the `go` tool's design; each subcommand lives in its own file (`run.go`, `test.go`, `doc.go`, `version.go`) and sets its `Run` func in `init()`.
 
 Key behaviors that span files:
 
